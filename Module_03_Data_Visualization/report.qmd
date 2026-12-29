@@ -1,0 +1,228 @@
+---
+title: "Sleep and Stress: Exploratory Data Analysis"
+format: html
+---
+
+These data are synthetic and derived from the cleaned Module 2 teaching dataset. This report is a demonstration, not evidence about treatment effectiveness.
+
+## Import and inspect the data
+
+
+## Load packages and import the data
+
+```{r}
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+
+study <- read.csv(
+  "data/stress_survey_clean.csv"
+)
+dim(study)
+```
+
+
+## Examine the data again
+
+```{r}
+str(study)
+table(study$group)
+colSums(is.na(study))
+```
+
+
+## Descriptive statistics
+
+```{r}
+x <- study$stress_pre
+sum(!is.na(x))
+mean(x, na.rm = TRUE)
+median(x, na.rm = TRUE)
+sd(x, na.rm = TRUE)
+IQR(x, na.rm = TRUE)
+```
+
+
+## Prepare data for each graph
+
+```{r}
+pre <- study |>
+  filter(!is.na(stress_pre))
+sleep <- study |>
+  filter(!is.na(sleep_hours),
+         !is.na(stress_pre))
+paired <- study |>
+  filter(!is.na(stress_change))
+```
+
+
+## The grammar of graphics
+
+```{r}
+theme_set(theme_minimal())
+ggplot(sleep, aes(
+  x = sleep_hours,
+  y = stress_pre
+)) + geom_point()
+```
+
+
+## Histograms
+
+```{r}
+ggplot(pre, aes(stress_pre)) +
+  geom_histogram(binwidth = 2,
+    boundary = 15, fill = "#007073",
+    color = "white") +
+  labs(x = "Baseline stress score",
+    y = "Count",
+    title = "Distribution of baseline stress")
+```
+
+Interpretation: Describe the distribution, difference, or relationship shown. State the relevant sample size and avoid causal or inferential claims.
+
+## Bar charts
+
+```{r}
+ggplot(study, aes(group)) +
+  geom_bar(fill = "#007073") +
+  labs(x = "Group", y = "Participants",
+    title = "Participants by group")
+```
+
+Interpretation: Describe the distribution, difference, or relationship shown. State the relevant sample size and avoid causal or inferential claims.
+
+## Boxplots and individual observations
+
+```{r}
+ggplot(pre, aes(group, stress_pre)) +
+  geom_boxplot(fill = "#DCE8E8",
+    outlier.shape = NA) +
+  geom_point(position = position_jitter(
+    width = .08, height = 0, seed = 4),
+    color = "#007073", size = 3) +
+  labs(x = "Group", y = "Baseline stress score",
+    title = "Baseline stress by group")
+```
+
+Interpretation: Describe the distribution, difference, or relationship shown. State the relevant sample size and avoid causal or inferential claims.
+
+## Scatterplots
+
+```{r}
+base_sleep <- ggplot(sleep,
+  aes(sleep_hours, stress_pre)) +
+  labs(x = "Sleep (hours)",
+    y = "Baseline stress score",
+    title = "Sleep and baseline stress")
+base_sleep +
+  geom_point(color = "#007073", size = 3)
+```
+
+Interpretation: Describe the distribution, difference, or relationship shown. State the relevant sample size and avoid causal or inferential claims.
+
+## Add a regression line
+
+```{r}
+base_sleep +
+  geom_point(color = "#007073", size = 3) +
+  geom_smooth(method = "lm", se = FALSE,
+    color = "#D17A47")
+```
+
+Interpretation: Describe the distribution, difference, or relationship shown. State the relevant sample size and avoid causal or inferential claims.
+
+## Map color and shape to groups
+
+```{r}
+base_sleep +
+  aes(color = group, shape = group) +
+  geom_point(size = 3) +
+  scale_color_manual(values =
+    c("#007073", "#D17A47")) +
+  labs(title = "Sleep and stress by group",
+    color = "Group", shape = "Group")
+```
+
+Interpretation: Describe the distribution, difference, or relationship shown. State the relevant sample size and avoid causal or inferential claims.
+
+## Faceting: one plot per group
+
+```{r}
+base_sleep +
+  geom_point(color = "#007073", size = 3) +
+  facet_wrap(~ group) +
+  labs(title = "Sleep and stress by group")
+```
+
+Interpretation: Describe the distribution, difference, or relationship shown. State the relevant sample size and avoid causal or inferential claims.
+
+## Prepare repeated measurements
+
+```{r}
+long <- paired |>
+  pivot_longer(
+    cols = c(stress_pre, stress_post),
+    names_to = "time", values_to = "stress") |>
+  mutate(time = factor(time,
+    levels = c("stress_pre", "stress_post")))
+dim(long)
+```
+
+
+## Visualize change over time
+
+```{r}
+ggplot(long, aes(time, stress,
+  group = participant_id)) +
+  geom_line(alpha = .55, color = "#007073") +
+  geom_point(color = "#007073", size = 2) +
+  facet_wrap(~ group) +
+  scale_x_discrete(labels = c("Pre", "Post")) +
+  labs(x = "Time", y = "Stress score",
+    title = "Individual stress trajectories")
+```
+
+Interpretation: Describe the distribution, difference, or relationship shown. State the relevant sample size and avoid causal or inferential claims.
+
+## Summarize change by group
+
+```{r}
+group_summary <- paired |>
+  group_by(group) |>
+  summarise(n = n(),
+    mean_change = mean(stress_change),
+    sd = sd(stress_change),
+    se = sd / sqrt(n),
+    .groups = "drop")
+group_summary
+```
+
+
+## Plot group means
+
+```{r}
+change_plot <- ggplot(group_summary,
+  aes(group, mean_change)) +
+  labs(x = "Group", y = "Mean change (post − pre)")
+change_plot +
+  geom_col(fill = "#007073", width = .6) +
+  geom_hline(yintercept = 0) +
+  labs(title = "Mean stress change by group")
+```
+
+Interpretation: Describe the distribution, difference, or relationship shown. State the relevant sample size and avoid causal or inferential claims.
+
+## Show uncertainty around a mean
+
+```{r}
+change_plot +
+  geom_point(color = "#007073", size = 3) +
+  geom_errorbar(aes(ymin = mean_change - se,
+    ymax = mean_change + se), width = .15,
+    color = "#007073") +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  labs(title = "Mean change ± 1 standard error")
+```
+
+Interpretation: Describe the distribution, difference, or relationship shown. State the relevant sample size and avoid causal or inferential claims.

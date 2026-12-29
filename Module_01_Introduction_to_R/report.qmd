@@ -1,0 +1,22 @@
+---
+title: "Stress and Sleep"
+format: html
+---
+
+This demonstration uses synthetic data, not actual participant records.
+
+## Descriptive statistics
+
+```{r}
+study <- read.csv("data/mental_health.csv")
+mean(study$stress)
+sd(study$stress)
+```
+
+## Correlation
+
+```{r}
+cor.test(study$sleep, study$stress)
+```
+
+Describe the direction, magnitude, and uncertainty of the association here.

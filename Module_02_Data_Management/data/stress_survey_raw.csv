@@ -1,0 +1,13 @@
+participant_id,group,sleep_hours,stress_pre,stress_post
+1,control,8,18,17
+2,Control,7,20,21
+3, control ,6,22,20
+4,Treatment,7,21,15
+5,treatment,6,24,19
+6, Treatment ,5,25,22
+7,Control,25,19,19
+8,Treatment,8,99,16
+9,Control,7,20,
+10,Treatment,6,23,19
+11,Control,8,17,16
+4,Treatment,7,21,15

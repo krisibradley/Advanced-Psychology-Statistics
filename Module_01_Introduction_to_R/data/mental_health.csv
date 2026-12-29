@@ -1,0 +1,13 @@
+id,group,sleep,stress
+1,Control,8,12
+2,Control,7,15
+3,Control,6,19
+4,Control,8,14
+5,Control,5,22
+6,Control,7,17
+7,Treatment,6,16
+8,Treatment,5,20
+9,Treatment,7,13
+10,Treatment,4,25
+11,Treatment,6,18
+12,Treatment,5,21

@@ -1,0 +1,99 @@
+---
+title: "Module 2: Cleaning the Stress Survey"
+format:
+  html:
+    theme: cosmo
+    toc: true
+    embed-resources: true
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+## Data source and rules
+
+These are simulated teaching data. One row per participant is expected; group is control or treatment; sleep ranges from 0–24, stress from 0–40, and 99 in either stress variable means missing. Remove exact duplicates, standardize group labels, recode missing and impossible values, and preserve the raw file.
+
+```{r}
+library(dplyr)
+raw <- read.csv("stress_survey_raw.csv", na.strings = c("", "NA"))
+clean <- raw |> distinct() |> mutate(
+  group = tolower(trimws(group)),
+  stress_pre = na_if(stress_pre, 99),
+  stress_post = na_if(stress_post, 99),
+  sleep_hours = if_else(sleep_hours < 0 | sleep_hours > 24, NA_real_, sleep_hours),
+  stress_change = stress_post - stress_pre
+)
+stopifnot(anyDuplicated(clean$participant_id) == 0,
+          all(clean$group %in% c("control", "treatment")),
+          all(clean$sleep_hours >= 0 & clean$sleep_hours <= 24, na.rm = TRUE),
+          all(clean$stress_pre >= 0 & clean$stress_pre <= 40, na.rm = TRUE),
+          all(clean$stress_post >= 0 & clean$stress_post <= 40, na.rm = TRUE))
+nrow(raw)
+nrow(clean)
+colSums(is.na(clean))
+```
+
+## Descriptive summary
+
+```{r}
+clean |> filter(!is.na(stress_change)) |> group_by(group) |>
+  summarise(n = n(), mean_change = mean(stress_change), .groups = "drop")
+```
+
+## Data Cleaning Summary
+
+The original dataset contained 12 observations and five
+variables. Several data quality issues were identified
+and addressed before conducting statistical analyses.
+
+- One duplicate observation was removed.
+- Group labels were standardized by removing unnecessary
+  spaces and converting all letters to lowercase.
+- A stress score of 99 was recoded as a missing value (NA).
+- A sleep duration of 25 hours was identified as invalid
+  and recoded as NA.
+- A blank post-treatment stress score was recorded as NA.
+- A new variable, stress_change, was created by subtracting
+  pre-treatment stress scores from post-treatment scores.
+
+Following data cleaning, the dataset contained 11 unique
+participants and six variables.
+
+## Data Quality Assessment
+
+The cleaned dataset was evaluated for duplicate participant
+IDs, invalid group labels, and values outside the acceptable
+ranges. All specified validation checks passed.
+
+Missing values were retained as NA rather than replacing
+them with estimated values or removing entire participants
+from the dataset.
+
+## Interpretation of Descriptive Results
+
+Nine participants had complete pre-treatment and
+post-treatment stress scores.
+
+The control group (n = 5) demonstrated an average change
+in stress of -0.60 points, whereas the treatment group
+(n = 4) demonstrated an average change of -4.50 points.
+
+Negative change scores indicate a reduction in stress.
+Descriptively, the treatment group experienced a greater
+reduction in stress than the control group.
+
+## Limitations
+
+These results are descriptive. No inferential statistical
+analysis was conducted to determine whether the difference
+between groups was statistically significant.
+
+Additionally, the dataset is small, contains missing
+values, and was simulated for instructional purposes.
+Therefore, no conclusions regarding treatment
+effectiveness can be drawn.
+---
+
+## 

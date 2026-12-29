@@ -1,0 +1,19 @@
+participant_id,group,sleep_hours,anxiety_pre,anxiety_post
+1,control,8,20,18
+2,Control,7,22,21
+3, control ,6,24,24
+4,CONTROL,26,21,18
+5,control,8,99,20
+6,Control,7,19,
+7,control,-1,18,19
+8,control,6,23,21
+9,treatment,7,25,18
+10,Treatment,6,23,18
+11, treatment ,5,26,22
+12,TREATMENT,8,24,18
+13,treatment,7,22,99
+14,Treatment,6,21,16
+15,treatment,8,99,19
+16,Treatment,9,20,16
+4,CONTROL,26,21,18
+11, treatment ,5,26,22

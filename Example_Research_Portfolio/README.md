@@ -1,4 +1,4 @@
-This is an example for class
+This is an example for our advanced stats class.
 
 ### Data Source and Usage
 

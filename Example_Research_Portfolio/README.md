@@ -1,5 +1,9 @@
 This is an example for our advanced stats class.
 
+## Completed Research Report
+
+[View the Interactive HTML Research Report](https://krisibradley.github.io/Advanced-Psychology-Statistics/Example_Research_Portfolio/YRBS_Exercise_Mental_Health.html)
+
 ### Data Source and Usage
 
 This project uses publicly available data from the 2025 National Youth Risk Behavior Survey (YRBS), conducted by the Centers for Disease Control and Prevention (CDC).

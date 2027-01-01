@@ -1,0 +1,275 @@
+---
+title: "Physical Activity, Muscle-Strengthening Exercise, and Adolescent Mental Health"
+subtitle: "A reproducible analysis of the 2025 national Youth Risk Behavior Survey"
+author: "Kristopher Bradley, Ph.D."
+format:
+  html:
+    theme: cosmo
+    toc: true
+    toc-title: "Research workflow"
+    embed-resources: true
+    code-fold: true
+    code-summary: "Show R code"
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+::: {.callout-note}
+## PSYC 3973 | First-day research example
+This short report demonstrates how to turn a real public dataset into a reproducible research project. Expand the code under each section to see how the results were generated. This is a teaching example, not a publication-ready manuscript.
+:::
+
+## 1. Background and research questions
+
+Physical activity and muscle-strengthening exercise have been associated with fewer self-reported mental health problems in adolescents. Burns et al. (2023) examined these associations using the 2015–2021 national Youth Risk Behavior Survey (YRBS). Here, we explore related questions using the newer 2025 national survey and its measure of frequent poor mental health. This is a small replication-inspired extension, not an exact replication of the earlier study.
+
+We examine three directional expectations:
+
+- **H1:** Students active for at least 60 minutes on all seven days of the previous week will have a lower prevalence of frequent poor mental health than other students.
+- **H2:** Students reporting frequent poor mental health will report fewer physically active days per week.
+- **H3:** Students reporting muscle-strengthening exercise on at least three days of the previous week will have a lower prevalence of frequent poor mental health than students reporting fewer than three days.
+
+H1 and H2 examine the same general relationship using different operational definitions. The hypotheses are used for teaching; this analysis was not preregistered.
+
+## 2. Obtain and understand the data
+
+The CDC's 2025 national YRBS contains 10,710 usable questionnaires from students in grades 9–12. It uses a multistage, stratified cluster sample. The overall response rate was 30.6%. The original data, SAS input program and codebook are available through the [CDC YRBS data page](https://www.cdc.gov/yrbs/data/).
+
+The raw ASCII file stores each observation in a fixed-width record. We use character positions specified in the CDC's SAS input program, rather than manually converting the dataset in Excel.
+
+| Original variable | Meaning | Coding in the analysis |
+|:--|:--|:--|
+| Q73 | Days physically active for at least 60 minutes in the past week | 0–7 days |
+| Q95 | Days of muscle-strengthening exercise in the past week | 0–7 days |
+| Q81 | Frequency of poor mental health in the past 30 days | 1 = never to 5 = always |
+| WEIGHT, STRATUM, PSU | Survey design variables | Original values retained |
+
+```{r}
+#| label: import-data
+library(survey)
+library(ggplot2)
+
+raw <- readLines("XXH2025_YRBS_Data.dat", warn = FALSE)
+stopifnot(length(raw) == 10710, all(nchar(raw) == 427))
+
+field <- function(start, end = start) {
+  x <- trimws(substr(raw, start, end))
+  x[x == ""] <- NA_character_
+  as.numeric(x)
+}
+
+study <- data.frame(
+  activity_days = field(104) - 1,
+  strength_days = field(126) - 1,
+  mental_health = field(112),
+  weight = field(389, 398),
+  stratum = field(399, 401),
+  psu = field(402, 407)
+)
+stopifnot(all(study$activity_days %in% c(0:7, NA)),
+          all(study$strength_days %in% c(0:7, NA)),
+          all(study$mental_health %in% c(1:5, NA)),
+          all(is.finite(study$weight) & study$weight > 0),
+          !anyNA(study[c("stratum", "psu")]))
+dim(study)
+```
+
+## 3. Prepare the data
+
+We use the CDC's definitions: daily physical activity (all seven days), muscle strengthening on at least three days, and poor mental health most of the time or always. All new binary variables use 0 = no and 1 = yes. Missing values remain missing.
+
+```{r}
+#| label: recode-data
+study$active_7 <- as.integer(study$activity_days == 7)
+study$strength_3plus <- as.integer(study$strength_days >= 3)
+study$poor_mental_health <- as.integer(study$mental_health >= 4)
+
+# Compare the recodes to the CDC's supplied dichotomous fields.
+# Positions follow the SAS input program, not printed PDF offsets.
+stopifnot(all.equal(study$active_7, 2 - field(377)),
+          all.equal(study$strength_3plus, 2 - field(273)),
+          all.equal(study$poor_mental_health, 2 - field(259)))
+
+measures <- study[c("activity_days", "strength_days", "mental_health")]
+missing_summary <- data.frame(
+  Measure = c("Physical activity", "Muscle-strengthening exercise", "Mental health"),
+  Valid = colSums(!is.na(measures)),
+  Missing = colSums(is.na(measures))
+)
+knitr::kable(missing_summary, row.names = FALSE)
+```
+
+We use available complete pairs for each research question. Participants missing one exercise measure can still contribute to analyses involving the other. As a result, the sample sizes differ across questions.
+
+## 4. Select appropriate statistical methods
+
+Ordinary chi-square and independent-samples t-tests assume a simple independent sample. YRBS uses a more complex design. The `survey` package accounts for the sampling weights, stratification and clustering. We use a Rao–Scott adjusted chi-square test for H1 and H3 and a design-based independent-samples t-test for H2.
+
+```{r}
+#| label: survey-design
+design <- svydesign(
+  ids = ~psu,
+  strata = ~stratum,
+  weights = ~weight,
+  data = study,
+  nest = TRUE
+)
+
+n_psu <- nrow(unique(study[c("stratum", "psu")]))
+n_strata <- length(unique(study$stratum))
+cat("PSUs:", n_psu, " | Strata:", n_strata,
+    " | Design degrees of freedom:", degf(design))
+```
+
+The full design has 55 primary sampling units (PSUs) and 14 strata, yielding 41 design degrees of freedom. The chi-square tests below use an F approximation. The t-test uses its own model-based degrees of freedom, which can differ after missing observations are excluded.
+
+## 5. Analyze the data and interpret the results
+
+### H1. Daily physical activity and mental health
+
+```{r}
+#| label: h1
+activity_n <- sum(complete.cases(study[c("active_7", "poor_mental_health")]))
+activity_summary <- svyby(~poor_mental_health, ~active_7,
+                          design, svymean, na.rm = TRUE, vartype = "ci")
+h1 <- svychisq(~active_7 + poor_mental_health, design = design, statistic = "F")
+activity_table <- data.frame(
+  Activity = c("Fewer than 7 days", "All 7 days"),
+  n = as.integer(table(study$active_7[complete.cases(study[c("active_7", "poor_mental_health")])])),
+  `Poor mental health (%)` = round(100 * activity_summary$poor_mental_health, 1),
+  check.names = FALSE
+)
+knitr::kable(activity_table, row.names = FALSE)
+print(h1)
+```
+
+Among `r format(activity_n, big.mark = ",")` students with both responses available, the survey-weighted prevalence of frequent poor mental health was `r sprintf("%.1f%%", 100 * activity_summary$poor_mental_health[2])` among students active on all seven days, compared with `r sprintf("%.1f%%", 100 * activity_summary$poor_mental_health[1])` among other students. The association was statistically significant (*p* < .001), consistent with H1.
+
+### H2. Mean physically active days by mental health status
+
+```{r}
+#| label: h2
+activity_means <- svyby(~activity_days, ~poor_mental_health,
+                        design, svymean, na.rm = TRUE, vartype = "ci")
+h2 <- svyttest(activity_days ~ poor_mental_health, design = design)
+means_table <- data.frame(
+  `Frequent poor mental health` = c("No", "Yes"),
+  `Mean active days` = round(activity_means$activity_days, 2),
+  check.names = FALSE
+)
+knitr::kable(means_table, row.names = FALSE)
+print(h2)
+```
+
+Students reporting frequent poor mental health averaged `r sprintf("%.2f", activity_means$activity_days[2])` physically active days, compared with `r sprintf("%.2f", activity_means$activity_days[1])` days among students not reporting frequent poor mental health. The estimated mean difference (yes minus no) was `r sprintf("%.2f", unname(h2$estimate))` days, 95% CI [`r sprintf("%.2f", h2$conf.int[1])`, `r sprintf("%.2f", h2$conf.int[2])`], *p* < .001. This is consistent with H2.
+
+### H3. Muscle-strengthening exercise and mental health
+
+```{r}
+#| label: h3
+strength_n <- sum(complete.cases(study[c("strength_3plus", "poor_mental_health")]))
+strength_summary <- svyby(~poor_mental_health, ~strength_3plus,
+                          design, svymean, na.rm = TRUE, vartype = "ci")
+h3 <- svychisq(~strength_3plus + poor_mental_health, design = design, statistic = "F")
+strength_table <- data.frame(
+  Exercise = c("0–2 days", "3–7 days"),
+  n = as.integer(table(study$strength_3plus[complete.cases(study[c("strength_3plus", "poor_mental_health")])])),
+  `Poor mental health (%)` = round(100 * strength_summary$poor_mental_health, 1),
+  check.names = FALSE
+)
+knitr::kable(strength_table, row.names = FALSE)
+print(h3)
+```
+
+Among `r format(strength_n, big.mark = ",")` students with both responses available, the estimated prevalence of frequent poor mental health was `r sprintf("%.1f%%", 100 * strength_summary$poor_mental_health[2])` among students who performed muscle-strengthening exercises on three or more days, compared with `r sprintf("%.1f%%", 100 * strength_summary$poor_mental_health[1])` among those who performed them on fewer than three days. The absolute difference was `r sprintf("%.1f", 100 * diff(rev(strength_summary$poor_mental_health)) )` percentage points (higher prevalence in the 0–2 day group). The association was statistically significant (*p* < .001), consistent with H3.
+
+### Summary of hypothesis tests
+
+```{r}
+#| label: results-table
+p_label <- function(p) ifelse(p < .001, "< .001", sub("^0", "", sprintf("%.3f", p)))
+results <- data.frame(
+  Hypothesis = c("H1: Daily activity", "H2: Mean active days", "H3: Muscle strengthening"),
+  n = c(activity_n, activity_n, strength_n),
+  Statistic = c(sprintf("F(%g, %g) = %.2f", h1$parameter[1], h1$parameter[2], h1$statistic),
+                sprintf("t(%g) = %.2f", h2$parameter[1], h2$statistic),
+                sprintf("F(%g, %g) = %.2f", h3$parameter[1], h3$parameter[2], h3$statistic)),
+  p = p_label(c(h1$p.value, h2$p.value, h3$p.value)),
+  check.names = FALSE
+)
+knitr::kable(results, row.names = FALSE)
+```
+
+*Note.* Sample sizes are unweighted counts. Percentages and means are survey-weighted; tests account for the survey design. The three comparisons are related, unadjusted analyses, not independent replications. The reported p-values are not multiplicity-adjusted.
+
+## 6. Visualize the findings
+
+The graph displays the weighted prevalence of frequent poor mental health by muscle-strengthening exercise group, with 95% confidence intervals.
+
+```{r}
+#| label: fig-strength
+#| fig-cap: "Survey-weighted prevalence of frequent poor mental health by muscle-strengthening exercise group. Error bars show 95% confidence intervals."
+#| fig-width: 8
+#| fig-height: 4.5
+strength_plot <- ggplot(strength_summary,
+       aes(x = factor(strength_3plus), y = poor_mental_health)) +
+  geom_col(fill = "#007073", width = 0.6) +
+  geom_errorbar(aes(ymin = ci_l, ymax = ci_u), width = 0.15) +
+  scale_x_discrete(labels = c("0–2 days", "3–7 days")) +
+  scale_y_continuous(labels = scales::label_percent(), limits = c(0, NA)) +
+  labs(x = "Days of muscle-strengthening exercise in the past week",
+       y = "Frequent poor mental health") +
+  theme_minimal(base_size = 12) +
+  theme(panel.grid.major.x = element_blank(), panel.grid.minor = element_blank())
+strength_plot
+```
+
+### Exploratory analysis: Exercise frequency
+
+We can also retain all eight response categories to look for patterns that might inspire future research. This graph is exploratory; no formal trend test is reported.
+
+```{r}
+#| label: fig-frequency
+#| fig-cap: "Survey-weighted prevalence by reported muscle-strengthening days. Error bars show 95% confidence intervals."
+#| fig-width: 8
+#| fig-height: 4.5
+strength_days_summary <- svyby(~poor_mental_health, ~strength_days,
+                              design, svymean, na.rm = TRUE, vartype = "ci")
+frequency_plot <- ggplot(strength_days_summary,
+       aes(x = strength_days, y = poor_mental_health)) +
+  geom_line(color = "#007073") +
+  geom_point(color = "#007073", size = 3) +
+  geom_errorbar(aes(ymin = ci_l, ymax = ci_u), width = 0.15) +
+  scale_x_continuous(breaks = 0:7) +
+  scale_y_continuous(labels = scales::label_percent(), limits = c(0, NA)) +
+  labs(x = "Days of muscle-strengthening exercise in the past week",
+       y = "Frequent poor mental health") +
+  theme_minimal(base_size = 12) +
+  theme(panel.grid.minor = element_blank())
+frequency_plot
+```
+
+## 7. What do the findings mean?
+
+All three comparisons are consistent with the expectation that physical activity is associated with better self-reported mental health. The muscle-strengthening result provides a focused direction for follow-up research. These results are broadly consistent with earlier research, but they do not establish that exercise improves mental health or that muscle strengthening has a stronger independent association than general activity.
+
+Important limitations include the cross-sectional design, self-reported measures, different recall periods, the low overall survey response rate, missing item responses, and the lack of adjustment for possible confounders. The outcome is a survey item, not a clinical diagnosis. The survey represents students attending high school rather than all adolescents.
+
+**Where could we take this next?** We could investigate whether muscle-strengthening exercise is associated with mental health after accounting for general physical activity, age, sex, sleep and other relevant variables, or whether the relationship changes over time. Those are additional research questions, not conclusions from this report.
+
+## 8. References and reproducibility
+
+Burns, R. D., Kim, Y., Fu, Y., Byun, W., & Bai, Y. (2023). Independent and joint associations of aerobic and muscle-strengthening exercise with mental health in adolescents: A cross-sectional analysis before and during COVID-19 using the 2015–2021 National Youth Risk Behavior Survey. *Preventive Medicine, 177*, 107750. <https://doi.org/10.1016/j.ypmed.2023.107750>
+
+Centers for Disease Control and Prevention. (2026, September). *2025 YRBS data user's guide*. <https://www.cdc.gov/yrbs/data/>
+
+Centers for Disease Control and Prevention. (2026). *2025 national Youth Risk Behavior Survey* [Data set]. <https://www.cdc.gov/yrbs/data/>
+
+The report reads the original CDC ASCII file, recodes the variables, runs the analyses and produces the tables and figures whenever it is rendered. The accompanying README explains how to reproduce it. Generative AI assisted with drafting and code preparation; I did conduct the three primary statistical tests in R. 
+
+```{r}
+#| label: software-versions
+sessionInfo()
+```
